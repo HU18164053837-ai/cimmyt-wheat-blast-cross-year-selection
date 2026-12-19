@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this code or analytical outputs, please cite the associated manuscript and the original CIMMYT datasets."
+title: "Code and data for historical wheat blast nursery candidate prioritization"
+type: software
+version: 1.1.0
+date-released: 2026-09-26
+authors:
+  - family-names: Hu
+    given-names: Yi
+    orcid: "https://orcid.org/0009-0007-3900-4577"
+  - family-names: Rao
+    given-names: Zhi Ying
+  - family-names: Dai
+    given-names: Bao Sheng
+  - family-names: Lv
+    given-names: Rui Ling
+repository-code: "https://github.com/HU18164053837-ai/cimmyt-wheat-blast-cross-year-selection"
+url: "https://github.com/HU18164053837-ai/cimmyt-wheat-blast-cross-year-selection"
+license: MIT
+keywords:
+  - wheat blast
+  - historical field nurseries
+  - cross-year robustness
+  - candidate selection
+  - CIMMYT
+  - unbalanced data

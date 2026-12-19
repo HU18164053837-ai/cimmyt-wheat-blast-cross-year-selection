@@ -1,0 +1,168 @@
+options(stringsAsFactors=FALSE)
+files=list.files("../history",recursive=T,full.names=T,pattern="csv$")
+read=function(x){d=read.csv(x,check.names=F,skip=0);names(d)[1]=sub("^[^a-zA-Z]+","",names(d)[1]);if(grepl("revision_stage1",x))names(d)[1]=if(grepl("01_archive",x))"scope" else if(grepl("02_zero",x))"layer" else if(grepl("03_c104",x))"GID" else "method";for(i in names(d)) if(all(d[[i]]%in%c("True","False")))d[[i]]=as.logical(d[[i]]);d}
+getf=function(x){f=files[startsWith(basename(files),x)];stopifnot(length(f)==1);read(f)}
+stage=function(i)read(list.files("../revision_stage1_outputs",c("^01_archive","^02_zero","^03_c104","^04_full")[i],full.names=T)[1])
+saveT=function(d,n,headers=names(d)){names(d)=headers;write.csv(d,paste0(n,".csv"),row.names=F,fileEncoding="UTF-8")}
+A=stage(1);H=stage(2);C=stage(3);F4=stage(4)
+P=getf("01_nonred");P=P[P$selected_for_resistance_validation,]
+ids=c(P$GID,7400769,6564550,304660,911521,6387)
+nm=c("MUCUY","NAINA #1","NADI/TRCH","KUTZ","KACHU #1","BORL14/BECARD","KACHU/WBLL1","KACHU/YUNMAI","ATTILA/BCN","BECARD/AKURI","PAURAQ/MUCUY","SAUAL/YANAC","ND643/TRCH","MUNAL/CNO79","NINGA #1","MAYIL #1","LOCAL CHECK","CHIRYA.3","SONALIKA")
+lab=paste0(ids," (",nm,")")
+T2=C[match(ids[1:16],C$GID),]
+stopifnot(nrow(H)==148,sum(H$HP1)==28,nrow(C)==104,all(T2$core14[1:14]))
+T2$Cross[c(2,15)]=paste0(T2$Cross[c(2,15)]," (",nm[c(2,15)],")")
+tokens=strsplit(toupper(T2$Cross),"[^A-Z0-9]+")
+tk=sapply(tokens,function(t)paste(intersect(t,c("MILAN","VPM1","KACHU","MUTUS","MUCUY","KUTZ","BORL14","NADI","NAINA")),collapse=", "))
+tk[tk==""]="None detected"
+role=rep(c("Long-term anchor","Intermediate-duration candidate","Short-duration strong candidate","Short-duration strong candidate (HP1-limited)","High-pressure sensitivity supplement"),c(2,5,5,2,2))
+duo=function(a,b)sprintf("%.2f / %.2f",a,b)
+with(T2,saveT(data.frame(GID,Cross,tk,n_years,n_nurseries,n_observations,round(median_percentile,3),duo(q90_disease,worst_disease),sprintf("%d (%d)",hp1_n,hp1_environments),duo(hp1_median_disease,hp1_max_disease),round(hp1_median_advantage,2),role),"Table2_portfolio_and_hp_supplement",c("GID","Cross / Line Name","Explicit 2NS-linked token","Years","Nurseries","Total records","Median percentile","All-archive P90 / Max (%)","HP1 records (envs)","HP1 Median / Max (%)","HP1 LOCAL CHECK advantage (%)","Evidence role")))
+a=read("../history/cross_year_analysis/tables/00_analysis_summary.csv")[1:8,]
+a$metric=c("Disease records after duplicate exclusion","Location-year-sowing environments","Nursery-environment strata","Distinct non-missing GIDs","GIDs eligible for cross-year assessment","Strong GIDs","Moderate GIDs","GIDs classified as not robust")
+for(i in 1:nrow(A)){
+ x=A[i,]
+ if(x$scope %in% c("years","nurseries")) a=rbind(a,data.frame(metric=paste("GIDs by",if(x$scope=="years")"years observed" else "nurseries observed",paste0("(",x$band,")")),value=sprintf("%d (%.2f%%)",x$n,100*x$prop))) else a=rbind(a,data.frame(metric=paste(if(x$scope=="layer")"Stratum pairs" else "Environment pairs",c("evaluated","sharing no GIDs","sharing fewer than five GIDs","median shared GIDs (Q1-Q3)")),value=c(x$n,sprintf("%d (%.2f%%)",c(x$zero_n,x$lt5_n),100*c(x$zero_prop,x$lt5_prop)),sprintf("%d (%d-%d)",x$median,x$Q1,x$Q3))))
+}
+saveT(a,"Table1_audit_connectivity",c("Archive metric","Value"))
+tr=getf("03_temporal_transition")
+tr$selected_test_pass[tr$selected_gid==0]=NA
+saveT(tr[,c(1,2,4:7,10)],"Table3_temporal_transitions",c("Training cutoff year","Test year","Eligible GIDs","Selected GIDs","Selected GIDs passing","Conditional pass proportion","Spearman correlation of training and test ranks"))
+b=getf("01_transition_baseline")
+u=merge(tr[,1:5],b,all.x=T)
+pred=getf("02_all_temporal")
+u=u[,c(names(tr)[1:5],names(b)[5:15])];stopifnot(all(u$selected_gid==tr$selected_gid));u$eligible_pass_rate[5]=mean(subset(pred,cutoff_year==2022 & eligible_train)$passed_test)
+saveT(u,"TableS1_transition_baselines",c("Training cutoff year","Test year","Shared GIDs","Eligible GIDs","Selected GIDs","Eligible pass proportion","Multicriterion passes","Multicriterion proportion","Percentile only passes","Percentile only proportion","Raw tail only passes","Raw tail only proportion","Random expected proportion","Random lower 95% bound","Random upper 95% bound","Exact enrichment P"))
+s=getf("08_full_funnel_candidate");g=getf("04_candidate_threshold_stab");g=g[match(s$GID,g$GID),]
+saveT(data.frame(s$GID,s$n_years,gsub("_"," ",g$robustness_tier),ifelse(s$reference_portfolio,"Yes","No"),g$threshold_selection_frequency,s$full_funnel_selection_frequency,gsub("_"," ",s$stability_class),ifelse(s$reference_portfolio,"Retained",ifelse(1:nrow(s)<=24,"Leading excluded","Other excluded"))),"TableS2_stability_fixed",c("GID","Years","Tier","Reference portfolio","Strong-tier grid frequency (768 paths)","Full-funnel portfolio frequency (2,304 paths)","Stability class","Status"))
+D=getf("historical_long_primary")
+stopifnot(nrow(D)==30475);D=D[paste(D$nursery,D$environment,sep="|") %in% H$layer[H$HP1] & D$GID %in% ids,]
+hp=t(sapply(ids,function(i){x=D$disease_index_pct[D$GID==i];c(length(x),median(x),quantile(x,.9),if(length(x))max(x) else NA)}))
+stopifnot(all(hp[1:16,1]==T2$hp1_n),all(abs(hp[1:16,3]-T2$hp1_p90)<1e-6))
+saveT(data.frame(ids,lab,hp),"Fig3_data",c("GID","Label","Records","Median","P90","Maximum"))
+green="#2E5A36";gold="#B58900";brown="#7F5539";grey="#A9A9A9";ink="#242C27"
+set.seed(20261216)
+start=function(name,w,h){
+ png(paste0(name,".png"),width=w,height=h,units="in",res=600,type="cairo-png",family="sans",pointsize=9)
+ par(family="sans",las=1,mgp=c(1.8,.5,0),tcl=-.2,bty="l",fg=ink,col.axis=ink,col.lab=ink,cex.axis=.89)
+}
+headp=function(s)mtext(s,3,adj=0,line=1,font=2,cex=1)
+start("Fig3_zero_inflation_and_HP1_stress_test",10,5.8)
+layout(matrix(1:2,1),widths=c(45,55))
+par(mar=c(4,4,4,.8))
+plot(1:7,xlim=c(.6,7.4),rep(0,7),type="n",ylim=c(0,.59),xaxt="n",ylab="Minimum attainable percentile at zero disease",xlab="Year")
+axis(1,1:7,2018:2024,cex.axis=.78)
+headp("a   Zero disease and tied ranks")
+mtext("Labels: strata above 0.40",3,line=0,adj=0,cex=.73)
+abline(h=.4,col=brown,lty=2)
+for(i in 1:7){
+ z=subset(H,year==2017+i)
+ boxplot(z$min_pct_zero,at=i,add=T,axes=F,outline=F,boxwex=.56,border=ink,col=NA)
+ points(jitter(rep(i,nrow(z)),amount=.19),z$min_pct_zero,pch=21,bg=ifelse(z$HP1,gold,green),col="white",lwd=.4,cex=.88)
+ text(i,.545,sprintf("%.1f%%",100*mean(z$blocked)),cex=.76)
+}
+legend("bottomleft",c("HP1","Other strata","Strong threshold"),col=c(gold,green,brown),pch=c(16,16,NA),lty=c(NA,NA,2),bty="n",cex=.78)
+par(mar=c(4,11.6,4,.5))
+y=19:1
+plot(0,type="n",xlim=c(0,119),ylim=c(.5,21),yaxt="n",xaxt="n",xlab="Disease severity (%)",ylab="",bty="n")
+axis(1,seq(0,100,20));axis(2,y,lab,tick=F,cex.axis=.78)
+headp("b   Disease under high pressure")
+abline(h=c(5.5,3.5),col=grey,lty=3)
+segments(0,y,100,y,col="#E8EBE6")
+segments(hp[,3],y,hp[,4],y,lwd=3,col=brown)
+points(hp[,3],y,pch=3,col=brown,cex=.65)
+points(hp[,2],y,pch=16,col=rep(c(green,gold,brown),c(14,2,3)))
+text(112,y,hp[,1],cex=.82);text(112,20.4,"HP1 n",font=2,cex=.8)
+legend("topleft",c("Core","Supplement","Check","P90 to max"),pch=c(16,16,16,NA),lty=c(NA,NA,NA,1),col=c(green,gold,brown,brown),horiz=T,bty="n",cex=.71)
+dev.off()
+w=getf("05_local_check")
+saveT(data.frame(w$GID,-w$median_delta,-w$median_delta_ci_high,-w$median_delta_ci_low),"Fig4_data",c("GID","Median advantage","Lower 95%","Upper 95%"))
+start("Fig4_local_check_advantage_named",7.2,4.9)
+par(mar=c(4,12,2,1))
+with(w,{
+ y=14:1
+ plot(-median_delta,y,xlim=range(0,-median_delta_ci_high,-median_delta_ci_low),yaxt="n",type="n",ylab="",xlab="Advantage over LOCAL CHECK (percentage points)")
+ axis(2,y,lab[match(GID,ids)],tick=F)
+ abline(v=0,lty=2,col=grey)
+ segments(-median_delta_ci_high,y,-median_delta_ci_low,y,col=brown,lwd=1.5)
+ points(-median_delta,y,pch=21,bg=green,col="white",cex=1.25)
+})
+dev.off()
+
+start("Fig5_sowing_and_rank_reversal",10.4,5.5)
+layout(matrix(1:2,1),widths=c(44,56))
+z=F4[c(5:11,2:4),];y=c(11:5,3:1)
+par(mar=c(4,6,4,.6))
+plot(0,type="n",xlim=c(-2.6,5.7),ylim=c(.4,12),yaxt="n",xaxt="n",xlab="Mean change, second minus first sowing (pp)",ylab="",bty="n")
+axis(1,-2:3);axis(2,y,z$label,tick=F)
+abline(v=0,col=grey);abline(h=4,lty=3,col=grey)
+headp("a   Paired sowing differences")
+segments(0,y,z$mean,y,lwd=3,col=ifelse(z$mean>0,gold,green))
+points(z$mean,y,pch=16,col=ifelse(z$mean>0,gold,green))
+text(4.55,y,z$n,adj=1,cex=.83);text(4.55,11.85,"n",adj=1)
+text(4.9,y,as.character(cut(z$p,c(-1,.001,.01,.05,1),labels=c("***","**","*","ns"))),adj=0)
+p=subset(F4,method=="HP1")
+stopifnot(nrow(p)==20)
+par(mar=c(4,4.7,4,1))
+plot(0,type="n",xlim=c(.22,.84),ylim=c(0,37),xlab="Spearman rank correlation",ylab="Top-to-bottom quintile reversal (%)")
+headp("b   Rank reversals in HP1 strata")
+x=p$rho;y=p$reversal_prop*100
+L=H[match(p$left,H$layer),];R=H[match(p$right,H$layer),]
+j=ifelse(L$year!=R$year,3,ifelse(L$location!=R$location,2,1))
+cl=c(green,gold,brown)
+points(x,y,pch=c(21,24,22)[j],bg=adjustcolor(cl[j],.7),col=cl[j],cex=sqrt(p$n/55))
+legend("topright",c("Same site, different sowing","Across sites","Across years"),pch=c(21,24,22),pt.bg=cl,col=cl,bty="n",cex=.8)
+legend("topleft",title="Shared GIDs",legend=c("50","150","290"),pch=1,pt.cex=sqrt(c(50,150,290)/55),cex=.8,bty="n",y.intersp=1.45)
+ii=c(1,5,12,16)
+segments(x[5],y[5]+.9,x[5],y[5]+3.4,col=grey)
+text(x[ii],y[ii]+c(2,4.7,2,2.3),paste0(L$nursery[ii],"\n",L$location[ii]," ",L$year[ii]," S1 vs S2"),cex=.74)
+dev.off()
+z=subset(pred,eligible_train & cutoff_year==2019)
+b=with(z,order(train_median_percentile,train_q75_percentile,train_q90_disease))[1:sum(z$selected_train)]
+z$group=ifelse(z$selected_train,ifelse(seq_len(nrow(z))%in%b,1,2),ifelse(seq_len(nrow(z))%in%b,3,4))
+z=subset(z,group<4)
+stopifnot(sum(z$group==3)==60,max(z$train_q90_disease[z$group==3])>52.7)
+z$membership=c("Both","Multicriterion only","Percentile only")[z$group]
+saveT(z,"FigS1_training_groups")
+start("FigS1_baseline_and_stability_fixed",9,7.5)
+layout(matrix(1:4,2,byrow=T))
+par(mar=c(4,9,3.5,1))
+v=getf("02_pooled")$pooled_precision*100
+m=barplot(rev(v),horiz=T,names.arg=rev(c("Multicriterion","Percentile only","Raw tail only","Random expected")),col=c(grey,brown,gold,green),border=NA,xlim=c(0,108),xlab="Conditional pass proportion (%)",cex.names=.87)
+text(rev(v),m,sprintf("%.1f",rev(v)),pos=4,cex=.85)
+headp("a   Temporal baselines")
+par(mar=c(4,5,3.5,1.5))
+q=getf("03_candidate_threshold_grid")
+plot(q$selected_gid,q$jaccard_with_reference,col=adjustcolor(green,.45),pch=16,cex=.7,xlab="GIDs selected",ylab="Jaccard overlap with reference")
+headp("b   Strong-tier sensitivity")
+par(mar=c(4,7,3.5,1))
+a=s[14:1,]
+barplot(a$full_funnel_selection_frequency,horiz=T,names.arg=a$GID,cex.names=.77,col=ifelse(a$full_funnel_selection_frequency>=.5,gold,brown),border=NA,xlim=c(0,1),xlab="Full-funnel portfolio frequency")
+abline(v=c(.5,.8),lty=2,col=grey)
+headp("c   Portfolio stability")
+par(mar=c(5,5,3.5,1.5),mgp=c(2,1.25,0))
+boxplot(train_q90_disease~group,z,col=NA,outline=F,ylim=c(0,60),names=c("Both (269)","Multicriterion only (60)","Percentile only (60)"),cex.axis=.73,ylab="Training disease P90 (%)",xlab="")
+points(jitter(z$group,amount=.2),z$train_q90_disease,pch=16,cex=.57,col=adjustcolor(c(grey,green,brown)[z$group],.65))
+text(3,57,"52.8%",cex=.85)
+headp("d   Training tails, 2019 to 2020")
+dev.off()
+ids=ids[1:14]
+j=getf("07_pairwise_pedigree")
+M=diag(14)
+for(i in which(j$GID1%in%ids & j$GID2%in%ids)){
+ a=match(j$GID1[i],ids);b=match(j$GID2[i],ids)
+ M[a,b]=M[b,a]=j$jaccard_similarity[i]
+}
+t=getf("06_gid_ancestor")
+aa=head(getf("10_ancestor_frequency"),15);freq=setNames(aa$n_gid,aa$ancestor_token)
+print(freq)
+start("FigS3_pedigree_fixed",9.3,5)
+layout(matrix(1:2,1),widths=c(54,46))
+par(mar=c(5,5,3,1),pty="s")
+image(1:14,1:14,M[,14:1],col=colorRampPalette(c("#F7F6EF","#D9C984",green))(100),axes=F,xlab="",ylab="")
+axis(1,1:14,ids,las=2,tick=F,cex.axis=.75);axis(2,1:14,rev(ids),tick=F,cex.axis=.75)
+headp("a   Pedigree Jaccard similarity")
+par(mar=c(5,7,3,2),pty="m")
+barplot(rev(freq),horiz=T,col=green,border=NA,names.arg=rev(names(freq)),cex.names=.82,xlab="Eligible GIDs carrying component",xlim=c(0,max(freq)+1))
+headp("b   Frequent pedigree components")
+dev.off()
